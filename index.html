@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MediCheck | Medicine Expiry Assistant</title>
+<style>
+:root{--navy:#17324d;--teal:#087f8c;--bg:#f3f7fa;--ink:#203040}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Arial,sans-serif;color:var(--ink)}
+header{background:linear-gradient(120deg,#17324d,#087f8c);color:white;padding:28px 18px}
+.wrap{max-width:980px;margin:auto}header h1{margin:0 0 7px;font-size:30px}header p{margin:0;opacity:.92}
+main{max-width:980px;margin:24px auto;padding:0 16px}.panel{background:white;border-radius:14px;padding:22px;margin-bottom:18px;box-shadow:0 4px 18px #17324d12}
+h2{font-size:20px;margin:0 0 16px;color:var(--navy)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}input{width:100%;padding:12px;border:1px solid #cbd6df;border-radius:8px;font-size:15px}
+button{border:0;border-radius:8px;padding:12px 18px;background:var(--teal);color:white;font-weight:700;font-size:15px;cursor:pointer;margin-top:15px}
+button.secondary{background:#e8f1f4;color:var(--navy);margin-left:8px}.result{border-left:5px solid var(--teal);background:#f2fbfb;padding:16px;border-radius:8px;margin-top:16px}
+.result.expired{border-color:#c0392b;background:#fff5f4}.result.soon{border-color:#d68b00;background:#fff9ec}.result.good{border-color:#21865a;background:#f2fbf5}
+.status{font-weight:800;font-size:18px;margin-bottom:8px}.muted{color:#607080;font-size:13px;line-height:1.5}
+table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;padding:10px;border-bottom:1px solid #e4ebef;font-size:14px}th{color:var(--navy)}
+.pill{font-size:12px;font-weight:bold;padding:5px 8px;border-radius:20px;background:#e8eef2}.warning{color:#a52820}.empty{color:#71808d;padding:12px 0}
+@media(max-width:650px){.grid{grid-template-columns:1fr}header h1{font-size:25px}.panel{padding:17px}table{display:block;overflow-x:auto}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>💊 MediCheck</h1><p>AI-assisted medicine expiry date checker</p></div></header>
+<main>
+<section class="panel">
+<h2>Check a medicine</h2>
+<form id="medicineForm">
+<div class="grid">
+<div><label for="medicine">Medicine name *</label><input id="medicine" required placeholder="e.g. Paracetamol 500 mg"></div>
+<div><label for="batch">Batch number (optional)</label><input id="batch" placeholder="e.g. BTH1024"></div>
+<div><label for="expiry">Expiry date *</label><input id="expiry" type="date" required></div>
+<div><label for="quantity">Quantity (optional)</label><input id="quantity" type="number" min="0" placeholder="e.g. 10"></div>
+</div>
+<button type="submit">Check expiry date</button><button class="secondary" type="reset">Clear</button>
+</form>
+<div id="result" aria-live="polite"></div>
+<p class="muted">Date interpretation uses your device's current date. Enter the expiry date exactly as printed on the medicine packaging.</p>
+</section>
+<section class="panel">
+<h2>Saved medicine checks</h2>
+<div id="history" class="empty">No medicine checks saved yet.</div>
+<button class="secondary" id="clearHistory" type="button">Clear saved history</button>
+</section>
+<section class="panel">
+<h2>Important safety information</h2>
+<p class="muted">MediCheck is an informational tool, not a medical device or substitute for a pharmacist's advice. Do not use a medicine after its labelled expiry date. Do not assume a medicine is safe solely because the date has not passed: storage conditions, packaging, appearance and product-specific instructions also matter. If the printed date is unclear, or the medicine has changed in colour, smell or texture, ask a pharmacist. Never take a medicine based only on this application's result.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function localToday(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+function analyze(name, expiryValue){
+  // Expiry dates are interpreted as the last day of the stated month/date.
+  const parts=expiryValue.split("-").map(Number);
+  const exp=new Date(parts[0],parts[1]-1,parts[2]);
+  const today=localToday();
+  const days=Math.round((exp-today)/86400000);
+  let status,cls,explanation,advice;
+  if(days<0){status="EXPIRED";cls="expired";explanation=`${name} passed its entered expiry date ${Math.abs(days)} day(s) ago. It should not be used.`;advice="Do not take it. Keep it separate from usable medicines and ask a pharmacist about safe disposal.";}
+  else if(days<=30){status=days===0?"EXPIRES TODAY":"NEARING EXPIRY";cls="soon";explanation=days===0?`${name} reaches its entered expiry date today.`:`${name} is within ${days} day(s) of its entered expiry date.`;advice="Check the packaging and consult a pharmacist before use. Do not use it after the labelled expiry date.";}
+  else {status="DATE NOT YET REACHED";cls="good";explanation=`${name} has ${days} day(s) remaining until the entered expiry date.`;advice="The date has not yet passed. This does not guarantee the medicine is suitable: follow storage instructions and check the packaging.";}
+  return {status,cls,days,explanation,advice,expiry:expiryValue};
+}
+function getHistory(){try{return JSON.parse(localStorage.getItem("medicheck_records")||"[]")}catch(e){return []}}
+function saveHistory(records){localStorage.setItem("medicheck_records",JSON.stringify(records))}
+function renderHistory(){
+ const records=getHistory();const target=$("history");
+ if(!records.length){target.className="empty";target.textContent="No medicine checks saved yet.";return;}
+ target.className="";
+ target.innerHTML="<table><thead><tr><th>Medicine</th><th>Expiry date</th><th>Result</th><th>Checked</th></tr></thead><tbody>"+
+ records.slice().reverse().map(r=>`<tr><td>${escapeHtml(r.name)}</td><td>${r.expiry}</td><td><span class="pill">${r.status}</span></td><td>${r.checked}</td></tr>`).join("")+"</tbody></table>";
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+$("medicineForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const name=$("medicine").value.trim(),expiry=$("expiry").value;
+ if(!name||!expiry)return;
+ const r=analyze(name,expiry);
+ let explanation=r.explanation;
+ // Flask mode: request an optional Ollama-generated explanation. GitHub Pages safely falls back.
+ try {
+   const response=await fetch("/api/check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,expiry})});
+   if(response.ok){const data=await response.json();if(data.ai_explanation)explanation=data.ai_explanation;}
+ } catch(err) {}
+ $("result").innerHTML=`<div class="result ${r.cls}"><div class="status">${r.status}</div><p><strong>AI-assisted explanation:</strong> ${escapeHtml(explanation)}</p><p><strong>What you should do:</strong> ${escapeHtml(r.advice)}</p><p class="muted">Entered expiry date: ${r.expiry} · ${r.days<0?Math.abs(r.days)+" days past date":r.days+" days remaining"}</p></div>`;
+ const records=getHistory();records.push({name,batch:$("batch").value.trim(),expiry,status:r.status,checked:new Date().toLocaleDateString()});saveHistory(records);renderHistory();
+ // If hosted by Flask, also save to SQLite database.
+ try{await fetch("/api/records",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,batch:$("batch").value.trim(),expiry,status:r.status,days_remaining:r.days})});}catch(err){}
+});
+$("clearHistory").addEventListener("click",()=>{if(confirm("Clear all saved medicine checks from this browser?")){localStorage.removeItem("medicheck_records");renderHistory();}});
+renderHistory();
+</script>
+</body>
+</html>
